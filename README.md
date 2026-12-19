@@ -1,3 +1,34 @@
+# TraceLens — LLM & Agent Observability (Track 4)
+
+Full-stack OpenTelemetry observability for AI support pipelines (`/ask`, `/rag`, `/agent`, `/mcp/tools/*`), powered by **Grafana Alloy** dual-exporting to **local `otel-lgtm`** and **Grafana Cloud**.
+
+```text
+demo-app (FastAPI + llm_obs SDK: OTel Traces/Metrics/Logs + PII Redaction)
+   │  OTLP gRPC (:4317)
+   ▼
+Grafana Alloy (Single OTLP Entry Point: 4317/4318)
+   ├── OTTL PII Redaction (emails, Indian phones, PAN, API keys, auth headers)
+   ├── Quality-Aware Tail Sampling (100% errors / slow >1s / low_quality; 20% healthy)
+   └── Batch ──┬──► Local otel-lgtm (Tempo + Loki + Prometheus + Grafana :3000)
+               └──► Grafana Cloud (OTLP HTTP + Basic Auth)
+```
+
+## Quick Run (TraceLens)
+
+1. Copy `.env.example` to `.env` and fill `GRAFANA_CLOUD_OTLP_ENDPOINT`, `GRAFANA_CLOUD_INSTANCE_ID`, `GRAFANA_CLOUD_API_TOKEN`.
+2. Start the stack:
+   ```bash
+   docker compose up -d --build
+   ```
+3. Generate normal + fault traffic:
+   ```bash
+   uv run python demo/demo/traffic.py --requests 40 --interval 0.1
+   ```
+4. Open local Grafana at **http://localhost:3000** (`admin` / `admin`) -> **Dashboards -> TraceLens -> TraceLens — LLM & Agent Observability**.
+5. See [docs/mcp-triage-prompts.md](docs/mcp-triage-prompts.md) for `mcp-grafana` live triage and [SCREENSHOTS.md](SCREENSHOTS.md) for verification views.
+
+---
+
 # LLM Observability Starter Kit
 
 A lightweight, self-hosted observability starter kit for LLM applications. Monitor traces, model usage, latency, errors, and AI workflows locally using OpenTelemetry and Grafana.

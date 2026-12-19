@@ -1,16 +1,23 @@
-
 """Local MCP-style tools for the Customer Support demo.
 
-These endpoints simulate a separate tool service. The agent will call
-them over HTTP so attendees can implement traceparent propagation.
+These endpoints simulate a separate tool service. The agent calls
+them over HTTP with W3C traceparent propagation.
 """
+
+from __future__ import annotations
+
+import logging
 import uuid
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
+from opentelemetry import propagate, trace
+from opentelemetry.trace import SpanKind, Status, StatusCode
 from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/mcp/tools", tags=["MCP Tools"])
+tracer = trace.get_tracer("customer-support-mcp")
+logger = logging.getLogger("tracelens.mcp")
 
 
 # -------------------------------------------------------------------
@@ -65,6 +72,7 @@ PRICING = {
     },
 }
 
+
 class PolicyRequest(BaseModel):
     topic: str = Field(min_length=1)
 
@@ -79,47 +87,81 @@ class TicketRequest(BaseModel):
     priority: str = "normal"
 
 
+def _mcp_span(raw_request: Request, tool_name: str):
+    ctx = propagate.extract(dict(raw_request.headers))
+    return tracer.start_as_current_span(
+        f"mcp.tool.execute.{tool_name}",
+        context=ctx,
+        kind=SpanKind.SERVER,
+    )
+
+
 @router.post("/lookup_policy")
-async def lookup_policy(request: PolicyRequest) -> dict[str, Any]:
+async def lookup_policy(request: PolicyRequest, raw_request: Request) -> dict[str, Any]:
     """Look up a Customer Support policy."""
-    topic = request.topic.lower().strip()
+    with _mcp_span(raw_request, "lookup_policy") as span:
+        span.set_attribute("mcp.tool.name", "lookup_policy")
+        topic = request.topic.lower().strip()
 
-    for key, policy in POLICIES.items():
-        if key in topic or topic in key:
-            return {"found": True, **policy}
+        for key, policy in POLICIES.items():
+            if key in topic or topic in key:
+                span.set_attribute("mcp.tool.found", True)
+                span.set_status(Status(StatusCode.OK))
+                logger.info("MCP tool lookup_policy succeeded found=true")
+                return {"found": True, **policy}
 
-    return {
-        "found": False,
-        "message": "No matching policy was found.",
-    }
+        span.set_attribute("mcp.tool.found", False)
+        span.set_status(Status(StatusCode.OK))
+        logger.info("MCP tool lookup_policy completed found=false")
+        return {
+            "found": False,
+            "message": "No matching policy was found.",
+        }
 
 
 @router.post("/lookup_pricing")
-async def lookup_pricing(request: PricingRequest) -> dict[str, Any]:
+async def lookup_pricing(request: PricingRequest, raw_request: Request) -> dict[str, Any]:
     """Look up a subscription plan."""
-    tier = request.tier.lower().strip()
-    pricing = PRICING.get(tier)
+    with _mcp_span(raw_request, "lookup_pricing") as span:
+        span.set_attribute("mcp.tool.name", "lookup_pricing")
+        tier = request.tier.lower().strip()
+        pricing = PRICING.get(tier)
 
-    if not pricing:
-        return {
-            "found": False,
-            "message": "Pricing tier not found.",
-            "available_tiers": list(PRICING.keys()),
-        }
+        if not pricing:
+            span.set_attribute("mcp.tool.found", False)
+            span.set_status(Status(StatusCode.OK))
+            logger.info("MCP tool lookup_pricing completed found=false")
+            return {
+                "found": False,
+                "message": "Pricing tier not found.",
+                "available_tiers": list(PRICING.keys()),
+            }
 
-    return {"found": True, **pricing}
+        span.set_attribute("mcp.tool.found", True)
+        span.set_status(Status(StatusCode.OK))
+        logger.info("MCP tool lookup_pricing succeeded found=true")
+        return {"found": True, **pricing}
 
 
 @router.post("/create_ticket")
-async def create_ticket(request: TicketRequest) -> dict[str, Any]:
+async def create_ticket(request: TicketRequest, raw_request: Request) -> dict[str, Any]:
     """Create a simulated support ticket."""
-
-    return {
-        "created": True,
-        "ticket_id": f"TKT-{uuid.uuid4().hex[:8].upper()}",
-        "customer_email": request.customer_email,
-        "issue": request.issue,
-        "priority": request.priority,
-        "status": "open",
-        "message": "Your support ticket has been created.",
-    }
+    with _mcp_span(raw_request, "create_ticket") as span:
+        span.set_attribute("mcp.tool.name", "create_ticket")
+        span.set_attribute("mcp.ticket.priority", request.priority)
+        span.set_status(Status(StatusCode.OK))
+        # Log includes customer_email intentionally to prove RedactingLogRecordProcessor masks it.
+        logger.info(
+            "MCP tool create_ticket created ticket for customer=%s priority=%s",
+            request.customer_email,
+            request.priority,
+        )
+        return {
+            "created": True,
+            "ticket_id": f"TKT-{uuid.uuid4().hex[:8].upper()}",
+            "customer_email": request.customer_email,
+            "issue": request.issue,
+            "priority": request.priority,
+            "status": "open",
+            "message": "Your support ticket has been created.",
+        }

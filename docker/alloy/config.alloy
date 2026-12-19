@@ -1,0 +1,130 @@
+// Grafana Alloy configuration:
+// OTLP receiver -> PII redaction -> Tail sampling (traces) -> Batch -> Dual export (Local LGTM + Grafana Cloud)
+
+logging {
+  level  = "info"
+  format = "logfmt"
+}
+
+otelcol.receiver.otlp "default" {
+  grpc {
+    endpoint = "0.0.0.0:4317"
+  }
+  http {
+    endpoint = "0.0.0.0:4318"
+  }
+
+  output {
+    traces  = [otelcol.processor.transform.pii_redaction.input]
+    metrics = [otelcol.processor.batch.default.input]
+    logs    = [otelcol.processor.transform.pii_redaction.input]
+  }
+}
+
+otelcol.processor.transform "pii_redaction" {
+  error_mode = "ignore"
+
+  trace_statements {
+    context = "span"
+    statements = [
+      `replace_all_patterns(attributes, "value", "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "[EMAIL_REDACTED]")`,
+      `replace_all_patterns(attributes, "value", "\\b[A-Z]{5}[0-9]{4}[A-Z]\\b", "[PAN_REDACTED]")`,
+      `replace_all_patterns(attributes, "value", "(?:\\+91[\\s-]?)?[6-9]\\d{9}\\b|\\+\\d{1,3}[\\s-]?\\d{3}[\\s-]?\\d{3}[\\s-]?\\d{4}\\b", "[PHONE_REDACTED]")`,
+      `replace_all_patterns(attributes, "value", "(?i)\\b(?:Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]{8,}", "[AUTH_REDACTED]")`,
+      `replace_all_patterns(attributes, "value", "\\b(?:sk-[A-Za-z0-9_-]{12,}|glc_[A-Za-z0-9_-]{12,})", "[API_KEY_REDACTED]")`,
+    ]
+  }
+
+  log_statements {
+    context = "log"
+    statements = [
+      `replace_pattern(body, "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "[EMAIL_REDACTED]")`,
+      `replace_pattern(body, "\\b[A-Z]{5}[0-9]{4}[A-Z]\\b", "[PAN_REDACTED]")`,
+      `replace_pattern(body, "(?:\\+91[\\s-]?)?[6-9]\\d{9}\\b|\\+\\d{1,3}[\\s-]?\\d{3}[\\s-]?\\d{3}[\\s-]?\\d{4}\\b", "[PHONE_REDACTED]")`,
+      `replace_pattern(body, "(?i)\\b(?:Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]{8,}", "[AUTH_REDACTED]")`,
+      `replace_all_patterns(attributes, "value", "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "[EMAIL_REDACTED]")`,
+      `replace_all_patterns(attributes, "value", "\\b[A-Z]{5}[0-9]{4}[A-Z]\\b", "[PAN_REDACTED]")`,
+      `replace_all_patterns(attributes, "value", "(?:\\+91[\\s-]?)?[6-9]\\d{9}\\b", "[PHONE_REDACTED]")`,
+    ]
+  }
+
+  output {
+    traces = [otelcol.processor.tail_sampling.default.input]
+    logs   = [otelcol.processor.batch.default.input]
+  }
+}
+
+otelcol.processor.tail_sampling "default" {
+  decision_wait               = "2s"
+  num_traces                  = 50000
+  expected_new_traces_per_sec = 50
+
+  policy {
+    name = "keep-errors"
+    type = "status_code"
+    status_code {
+      status_codes = ["ERROR"]
+    }
+  }
+
+  policy {
+    name = "keep-slow"
+    type = "latency"
+    latency {
+      threshold_ms = 1000
+    }
+  }
+
+  policy {
+    name = "keep-low-quality"
+    type = "boolean_attribute"
+    boolean_attribute {
+      key   = "llm_obs.low_quality"
+      value = true
+    }
+  }
+
+  policy {
+    name = "sample-healthy"
+    type = "probabilistic"
+    probabilistic {
+      sampling_percentage = 20
+    }
+  }
+
+  output {
+    traces = [otelcol.processor.batch.default.input]
+  }
+}
+
+otelcol.processor.batch "default" {
+  timeout         = "1s"
+  send_batch_size = 512
+
+  output {
+    traces  = [otelcol.exporter.otlp.local_lgtm.input, otelcol.exporter.otlphttp.grafana_cloud.input]
+    metrics = [otelcol.exporter.otlp.local_lgtm.input, otelcol.exporter.otlphttp.grafana_cloud.input]
+    logs    = [otelcol.exporter.otlp.local_lgtm.input, otelcol.exporter.otlphttp.grafana_cloud.input]
+  }
+}
+
+otelcol.exporter.otlp "local_lgtm" {
+  client {
+    endpoint = "otel-lgtm:4317"
+    tls {
+      insecure = true
+    }
+  }
+}
+
+otelcol.auth.basic "grafana_cloud" {
+  username = sys.env("GRAFANA_CLOUD_INSTANCE_ID")
+  password = sys.env("GRAFANA_CLOUD_API_TOKEN")
+}
+
+otelcol.exporter.otlphttp "grafana_cloud" {
+  client {
+    endpoint = sys.env("GRAFANA_CLOUD_OTLP_ENDPOINT")
+    auth     = otelcol.auth.basic.grafana_cloud.handler
+  }
+}

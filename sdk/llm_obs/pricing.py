@@ -61,6 +61,16 @@ def compute_cost(model: str, input_tokens: int, output_tokens: int) -> float | N
     ) / 1_000_000
 
 
+USD_TO_INR = 84.0
+
+
+def compute_cost_inr(usd_cost: float | None) -> float | None:
+    """Convert USD cost to INR."""
+    if usd_cost is None:
+        return None
+    return round(usd_cost * USD_TO_INR, 6)
+
+
 
 def known_models() -> list[str]:
     """Return all model IDs that have a pricing entry."""

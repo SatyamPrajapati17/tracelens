@@ -55,7 +55,9 @@ class LlmObsCallbackHandler(BaseCallbackHandler):
         )
         token = otel_context.attach(trace.set_span_in_context(span))
 
-        span.set_attribute(attrs.GEN_AI_SYSTEM, _infer_system(serialized))
+        system = _infer_system(serialized)
+        span.set_attribute(attrs.GEN_AI_SYSTEM, system)
+        span.set_attribute(attrs.GEN_AI_PROVIDER_NAME, system)
         span.set_attribute(attrs.GEN_AI_REQUEST_MODEL, model)
 
         if self._route:

@@ -1,0 +1,131 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: tracelens-llm-alerts
+    folder: TraceLens
+    interval: 10s
+    rules:
+      - uid: tracelens-429-burst
+        title: HTTP 429 Rate Limit Burst
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: OK
+        annotations:
+          summary: "Rate limit (429) burst detected on {{ $labels.route }}"
+          tempo_link: "http://localhost:3000/explore?left=%7B%22datasource%22:%22tempo%22%7D"
+          loki_link: "http://localhost:3000/explore?left=%7B%22datasource%22:%22loki%22%7D"
+        labels:
+          severity: critical
+        data:
+          - refId: A
+            relativeTimeRange: { from: 120, to: 0 }
+            datasourceUid: prometheus
+            model:
+              expr: 'sum(increase(llm_obs_errors_total{error_type="rate_limit_429"}[2m])) or vector(0)'
+              instant: true
+          - refId: B
+            relativeTimeRange: { from: 120, to: 0 }
+            datasourceUid: prometheus
+            model:
+              expr: 'sum(increase(llm_obs_requests_total[2m])) or vector(0)'
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: math
+              expression: '($A >= 2) && ($B >= 3)'
+
+      - uid: tracelens-silent-failure
+        title: Silent Failure / Ungrounded Answer Spike
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: OK
+        annotations:
+          summary: "HTTP 200 silent failures (empty/ungrounded/poor retrieval) detected"
+          tempo_link: "http://localhost:3000/explore?left=%7B%22datasource%22:%22tempo%22%7D"
+          loki_link: "http://localhost:3000/explore?left=%7B%22datasource%22:%22loki%22%7D"
+        labels:
+          severity: warning
+        data:
+          - refId: A
+            relativeTimeRange: { from: 120, to: 0 }
+            datasourceUid: prometheus
+            model:
+              expr: 'sum(increase(llm_obs_silent_failures_total{failure_type=~"empty_answer|ungrounded|poor_retrieval"}[2m])) or vector(0)'
+              instant: true
+          - refId: B
+            relativeTimeRange: { from: 120, to: 0 }
+            datasourceUid: prometheus
+            model:
+              expr: 'sum(increase(llm_obs_requests_total[2m])) or vector(0)'
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: math
+              expression: '($A >= 2) && ($B >= 3)'
+
+      - uid: tracelens-mcp-retry
+        title: Runaway MCP Tool Retry Loop
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: OK
+        annotations:
+          summary: "Runaway MCP tool retry loop detected on /agent"
+          tempo_link: "http://localhost:3000/explore?left=%7B%22datasource%22:%22tempo%22%7D"
+          loki_link: "http://localhost:3000/explore?left=%7B%22datasource%22:%22loki%22%7D"
+        labels:
+          severity: warning
+        data:
+          - refId: A
+            relativeTimeRange: { from: 120, to: 0 }
+            datasourceUid: prometheus
+            model:
+              expr: 'sum(increase(llm_obs_silent_failures_total{failure_type="mcp_retry_loop"}[2m])) or vector(0)'
+              instant: true
+          - refId: B
+            relativeTimeRange: { from: 120, to: 0 }
+            datasourceUid: prometheus
+            model:
+              expr: 'sum(increase(llm_obs_requests_total[2m])) or vector(0)'
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: math
+              expression: '($A >= 2) && ($B >= 3)'
+
+      - uid: tracelens-v2-regression
+        title: Prompt v2 Cost and Quality Regression
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: OK
+        annotations:
+          summary: "Prompt v2 regression detected (quality drop + 3x token/cost spike)"
+          tempo_link: "http://localhost:3000/explore?left=%7B%22datasource%22:%22tempo%22%7D"
+          loki_link: "http://localhost:3000/explore?left=%7B%22datasource%22:%22loki%22%7D"
+        labels:
+          severity: warning
+        data:
+          - refId: A
+            relativeTimeRange: { from: 120, to: 0 }
+            datasourceUid: prometheus
+            model:
+              expr: 'sum(increase(llm_obs_silent_failures_total{failure_type="v2_regression"}[2m])) or vector(0)'
+              instant: true
+          - refId: B
+            relativeTimeRange: { from: 120, to: 0 }
+            datasourceUid: prometheus
+            model:
+              expr: 'sum(increase(llm_obs_requests_total[2m])) or vector(0)'
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: math
+              expression: '($A >= 2) && ($B >= 3)'

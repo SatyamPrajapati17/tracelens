@@ -1,0 +1,105 @@
+{
+  "uid": "tracelens-llm-obs",
+  "title": "TraceLens — LLM & Agent Observability",
+  "tags": ["tracelens", "llm", "otel"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": { "from": "now-15m", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "RED: Request Rate & Errors (429 / 5xx)",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (route, status_code) (rate(llm_obs_requests_total[1m]))",
+          "legendFormat": "{{route}} ({{status_code}})"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (route, error_type) (rate(llm_obs_errors_total[1m]))",
+          "legendFormat": "ERROR {{route}} {{error_type}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Latency (p95 / p99) & TTFT (p95) with Exemplars",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, route) (rate(llm_obs_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "p95 {{route}}",
+          "exemplar": true
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.99, sum by (le, route) (rate(llm_obs_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "p99 {{route}}",
+          "exemplar": true
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.95, sum by (le, route) (rate(llm_obs_ttft_seconds_bucket[5m])))",
+          "legendFormat": "TTFT p95 {{route}}",
+          "exemplar": true
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Token Consumption by Prompt Version (v1 vs v2)",
+      "gridPos": { "x": 0, "y": 8, "w": 8, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (prompt_version, token_type) (rate(llm_obs_tokens_total[1m]))",
+          "legendFormat": "{{prompt_version}} {{token_type}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Inference Cost (USD & INR) by Prompt Version",
+      "gridPos": { "x": 8, "y": 8, "w": 8, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (prompt_version) (increase(llm_obs_cost_usd_USD_total[15m]))",
+          "legendFormat": "USD ({{prompt_version}})"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (prompt_version) (increase(llm_obs_cost_inr_INR_total[15m]))",
+          "legendFormat": "INR ({{prompt_version}})"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Silent Failures & Drift (Empty / Ungrounded / MCP Retry / v2)",
+      "gridPos": { "x": 16, "y": 8, "w": 8, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (failure_type, route) (increase(llm_obs_silent_failures_total[2m]))",
+          "legendFormat": "{{failure_type}} ({{route}})"
+        }
+      ]
+    }
+  ]
+}

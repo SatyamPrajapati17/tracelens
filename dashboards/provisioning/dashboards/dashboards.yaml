@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: tracelens
+    orgId: 1
+    folder: TraceLens
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /otel-lgtm/grafana/conf/provisioning/dashboards
